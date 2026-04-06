@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pinas Winnaars — Beheer</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #f7f6f3;
+      color: #1a1a1a;
+      font-family: system-ui, sans-serif;
+      min-height: 100vh;
+      padding: 48px 20px 80px;
+    }
+
+    .container { max-width: 520px; margin: 0 auto; }
+
+    header { margin-bottom: 36px; }
+    header h1 { font-size: 24px; font-weight: 600; }
+    header p { font-size: 13px; color: #888; margin-top: 4px; }
+
+    .card {
+      background: #fff;
+      border: 1px solid #e5e5e5;
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+
+    .card-title {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #888;
+      margin-bottom: 14px;
+    }
+
+    .form-row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    input[type="text"], input[type="number"] {
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 15px;
+      outline: none;
+      background: #fafafa;
+      color: #1a1a1a;
+      transition: border-color 0.15s;
+    }
+    input[type="text"] { flex: 2 1 140px; }
+    input[type="number"] { flex: 1 1 90px; }
+    input:focus { border-color: #c9a227; background: #fff; }
+
+    button.primary {
+      background: #c9a227;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 18px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s;
+    }
+    button.primary:hover { background: #b08e1f; }
+    button.primary:disabled { opacity: 0.5; cursor: default; }
+
+    #status {
+      font-size: 13px;
+      color: #888;
+      margin-top: 10px;
+      min-height: 18px;
+    }
+    #status.err { color: #c0392b; }
+
+    .entry {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 11px 0;
+      border-bottom: 1px solid #f0f0f0;
+    }
+    .entry:last-child { border-bottom: none; }
+
+    .rank { width: 28px; text-align: center; font-size: 18px; flex-shrink: 0; }
+    .rank.num { font-size: 13px; color: #bbb; }
+    .entry-name { flex: 1; font-size: 15px; }
+    .entry-score { font-weight: 600; font-size: 15px; color: #c9a227; }
+
+    button.del {
+      background: none;
+      border: none;
+      cursor: pointer;
+      font-size: 18px;
+      color: #ccc;
+      line-height: 1;
+      padding: 0 2px;
+      transition: color 0.15s;
+    }
+    button.del:hover { color: #e74c3c; }
+
+    .empty {
+      text-align: center;
+      color: #bbb;
+      font-size: 14px;
+      padding: 32px 0;
+    }
+
+    .loading { color: #bbb; font-size: 13px; padding: 20px 0; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Pinas Winnaars — Beheer</h1>
+      <p>Houd deze pagina privé. Wijzigingen zijn direct zichtbaar op de publieke pagina.</p>
+    </header>
+
+    <div class="card">
+      <p class="card-title">Winnaar toevoegen</p>
+      <div class="form-row">
+        <input type="text" id="inp-name" placeholder="Naam" />
+        <input type="number" id="inp-score" placeholder="Score" />
+        <button class="primary" id="btn-add" onclick="addEntry()">+ Toevoegen</button>
+      </div>
+      <p id="status"></p>
+    </div>
+
+    <div class="card">
+      <p class="card-title">Ranglijst</p>
+      <div id="list"><p class="loading">Laden…</p></div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script>
+    const { createClient } = supabase;
+    const db = createClient(
+      'https://kgixexggtevfousdscwn.supabase.co',
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtnaXhleGdndGV2Zm91c2RzY3duIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU0OTQ2NzMsImV4cCI6MjA5MTA3MDY3M30.gTCohxCVBXQjkV4PS-H4YyvieZ1ohRfe_gN5479xWGQ'
+    );
+
+    const medals = ['🥇', '🥈', '🥉'];
+
+    function esc(s) {
+      return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function setStatus(msg, err = false) {
+      const el = document.getElementById('status');
+      el.textContent = msg;
+      el.className = err ? 'err' : '';
+    }
+
+    async function load() {
+      const { data, error } = await db
+        .from('leaderboard')
+        .select('*')
+        .order('score', { ascending: false });
+
+      const list = document.getElementById('list');
+      if (error) { list.innerHTML = `<p class="empty">Fout: ${error.message}</p>`; return; }
+      if (!data || data.length === 0) { list.innerHTML = `<p class="empty">Nog geen winnaars</p>`; return; }
+
+      list.innerHTML = data.map((r, i) => {
+        const rankHtml = i < 3
+          ? `<span class="rank">${medals[i]}</span>`
+          : `<span class="rank num">${i + 1}</span>`;
+        return `
+          <div class="entry">
+            ${rankHtml}
+            <span class="entry-name">${esc(r.name)}</span>
+            <span class="entry-score">${Number(r.score).toLocaleString('nl-NL')}</span>
+            <button class="del" onclick="del(${r.id})" title="Verwijderen">×</button>
+          </div>`;
+      }).join('');
+    }
+
+    async function addEntry() {
+      const name = document.getElementById('inp-name').value.trim();
+      const score = document.getElementById('inp-score').value;
+      if (!name || score === '') { setStatus('Vul naam en score in.', true); return; }
+
+      document.getElementById('btn-add').disabled = true;
+      setStatus('Opslaan…');
+
+      const { error } = await db.from('leaderboard').insert({ name, score: Number(score) });
+      document.getElementById('btn-add').disabled = false;
+
+      if (error) { setStatus('Fout: ' + error.message, true); return; }
+
+      document.getElementById('inp-name').value = '';
+      document.getElementById('inp-score').value = '';
+      setStatus('Opgeslagen!');
+      setTimeout(() => setStatus(''), 2000);
+      load();
+    }
+
+    async function del(id) {
+      if (!confirm('Weet je zeker dat je deze winnaar wilt verwijderen?')) return;
+      const { error } = await db.from('leaderboard').delete().eq('id', id);
+      if (error) { setStatus('Fout: ' + error.message, true); return; }
+      load();
+    }
+
+    load();
+  </script>
+</body>
+</html>
